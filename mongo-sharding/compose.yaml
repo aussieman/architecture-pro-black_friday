@@ -1,0 +1,94 @@
+name: mongo-sharding
+
+services:
+
+  pymongo_api:
+    container_name: pymongo_api
+    build: 
+      context: api_app
+      dockerfile: Dockerfile
+    ports:
+      - 8080:8080
+    environment:
+      MONGODB_URL: "mongodb://mongos_router:27020"
+      MONGODB_DATABASE_NAME: "somedb"
+    depends_on:
+      - mongos_router
+    networks:
+      - app-network
+
+  config_srv:
+    container_name: config_srv
+    image: dh-mirror.gitverse.ru/mongo:latest
+    command: ["mongod", "--configsvr", "--replSet", "configReplSet", "--port", "27017", "--dbpath", "/data/db", "--bind_ip_all"]
+    ports:
+      - 27017:27017
+    healthcheck:
+      test: ["CMD", "mongo", "--port", "27017", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - configsrv_data_container:/data/db
+    networks:
+      - app-network
+
+
+  mongodb_shard1:
+    container_name: mongodb_shard1
+    image: dh-mirror.gitverse.ru/mongo:latest
+    command: ["mongod", "--shardsvr", "--replSet", "shard1ReplSet", "--port", "27018", "--dbpath", "/data/db", "--bind_ip_all"]
+    ports:
+      - 27018:27018
+    healthcheck:
+      test: ["CMD", "mongo", "--port", "27018", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - shard1_data_container:/data/db
+    networks:
+      - app-network
+
+  mongodb_shard2:
+    container_name: mongodb_shard2
+    image: dh-mirror.gitverse.ru/mongo:latest
+    ports:
+      - 27019:27019
+    command: ["mongod", "--shardsvr", "--replSet", "shard2ReplSet", "--port", "27019", "--dbpath", "/data/db", "--bind_ip_all"]
+    healthcheck:
+      test: ["CMD", "mongo", "--port", "27019", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - shard2_data_container:/data/db
+    networks:
+      - app-network
+  
+  mongos_router:
+    container_name: mongos_router
+    image: dh-mirror.gitverse.ru/mongo:latest
+    command: ["mongos", "--configdb", "configReplSet/config_srv:27017", "--bind_ip_all", "--port", "27020"]
+    ports:
+      - 27020:27020
+    depends_on:
+      - config_srv
+      - mongodb_shard1
+      - mongodb_shard2
+    healthcheck:
+      test: ["CMD", "mongo", "--port", "27020", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - app-network
+
+volumes:
+  configsrv_data_container:
+  shard1_data_container:
+  shard2_data_container:
+
+networks:
+  app-network:
+    driver: bridge
