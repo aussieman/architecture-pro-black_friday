@@ -1,0 +1,178 @@
+name: sharding-repl-cache
+
+services:
+
+  pymongo_api:
+    container_name: pymongo_api
+    build: 
+      context: api_app
+      dockerfile: Dockerfile
+    ports:
+      - 8080:8080
+    environment:
+      MONGODB_URL: "mongodb://mongos_router:27018"
+      MONGODB_DATABASE_NAME: "somedb"
+      REDIS_URL: "redis://redis_cache:6379"
+    depends_on:
+      - mongos_router
+      - redis_cache
+    networks:
+      - app-network
+
+  redis_cache:
+    container_name: redis_cache
+    image: redis:latest
+    ports:
+      - 6379:6379
+    networks:
+      - app-network
+
+  config_srv:
+    container_name: config_srv
+    image: dh-mirror.gitverse.ru/mongo:latest
+    command: ["mongod", "--configsvr", "--replSet", "configReplSet", "--port", "27017", "--dbpath", "/data/db", "--bind_ip_all"]
+    ports:
+      - 27017:27017
+    healthcheck:
+      test: ["CMD", "mongo", "--port", "27017", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - configsrv_data_container:/data/db
+    networks:
+      - app-network
+
+  mongos_router:
+    container_name: mongos_router
+    image: dh-mirror.gitverse.ru/mongo:latest
+    command: ["mongos", "--configdb", "configReplSet/config_srv:27017", "--bind_ip_all", "--port", "27018"]
+    ports:
+      - 27018:27018
+    depends_on:
+      - config_srv
+      - mongodb_masterA
+      - mongodb_masterB
+    healthcheck:
+      test: ["CMD", "mongo", "--port", "27018", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - app-network
+
+
+  mongodb_masterA:
+    container_name: mongodb_masterA
+    image: dh-mirror.gitverse.ru/mongo:latest
+    command: ["mongod", "--shardsvr", "--replSet", "masterAReplSet", "--port", "27019", "--dbpath", "/data/db", "--bind_ip_all"]
+    ports:
+      - 27019:27019
+    healthcheck:
+      test: ["CMD", "mongo", "--port", "27019", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      - mongodb_slaveA1
+      - mongodb_slaveA2
+    volumes:
+      - masterA_data_container:/data/db
+    networks:
+      - app-network
+
+  mongodb_masterB:
+    container_name: mongodb_masterB
+    image: dh-mirror.gitverse.ru/mongo:latest
+    ports:
+      - 27020:27020
+    command: ["mongod", "--shardsvr", "--replSet", "masterBReplSet", "--port", "27020", "--dbpath", "/data/db", "--bind_ip_all"]
+    healthcheck:
+      test: ["CMD", "mongo", "--port", "27020", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      - mongodb_slaveB1
+      - mongodb_slaveB2
+    volumes:
+      - masterB_data_container:/data/db
+    networks:
+      - app-network
+
+  mongodb_slaveA1:
+    container_name: mongodb_slaveA1
+    image: dh-mirror.gitverse.ru/mongo:latest
+    command: ["mongod", "--shardsvr", "--replSet", "masterAReplSet", "--port", "27021", "--dbpath", "/data/db", "--bind_ip_all"]
+    ports:
+      - 27021:27021
+    healthcheck:
+      test: ["CMD", "mongo", "--port", "27021", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - slaveA1_data_container:/data/db
+    networks:
+      - app-network
+  
+  mongodb_slaveA2:
+    container_name: mongodb_slaveA2
+    image: dh-mirror.gitverse.ru/mongo:latest
+    command: ["mongod", "--shardsvr", "--replSet", "masterAReplSet", "--port", "27022", "--dbpath", "/data/db", "--bind_ip_all"]
+    ports:
+      - 27022:27022
+    healthcheck:
+      test: ["CMD", "mongo", "--port", "27022", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - slaveA2_data_container:/data/db
+    networks:
+      - app-network
+
+  mongodb_slaveB1:
+    container_name: mongodb_slaveB1
+    image: dh-mirror.gitverse.ru/mongo:latest
+    command: ["mongod", "--shardsvr", "--replSet", "masterBReplSet", "--port", "27023", "--dbpath", "/data/db", "--bind_ip_all"]
+    ports:
+      - 27023:27023
+    healthcheck:
+      test: ["CMD", "mongo", "--port", "27023", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - slaveB1_data_container:/data/db
+    networks:
+      - app-network
+  
+  mongodb_slaveB2:
+    container_name: mongodb_slaveB2
+    image: dh-mirror.gitverse.ru/mongo:latest
+    command: ["mongod", "--shardsvr", "--replSet", "masterBReplSet", "--port", "27024", "--dbpath", "/data/db", "--bind_ip_all"]
+    ports:
+      - 27024:27024
+    healthcheck:
+      test: ["CMD", "mongo", "--port", "27024", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - slaveB2_data_container:/data/db
+    networks:
+      - app-network
+
+volumes:
+  configsrv_data_container:
+  masterA_data_container:
+  masterB_data_container:
+  slaveA1_data_container:
+  slaveA2_data_container:
+  slaveB1_data_container:
+  slaveB2_data_container:
+
+networks:
+  app-network:
+    driver: bridge
